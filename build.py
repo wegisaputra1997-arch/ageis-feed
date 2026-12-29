@@ -1,5 +1,5 @@
 """Membuat public/signatures.json dari feed ancaman. Hanya pustaka standar Python."""
-import csv, io, ipaddress, json, os, re, sys, urllib.parse, urllib.request, zipfile
+import io, ipaddress, json, os, re, sys, time, urllib.parse, urllib.request, zipfile
 from datetime import datetime, timezone
 
 OUT = "public/signatures.json"
@@ -16,11 +16,18 @@ SHARED = ("github.com", "githubusercontent.com", "github.io", "gitlab.com", "goo
           "workers.dev", "web.app", "firebaseapp.com")
 
 
-def fetch(url, data=None, headers=None):
+def fetch(url, data=None, headers=None, tries=4):
     req = urllib.request.Request(url, data=data,
                                  headers={"User-Agent": "aegis-feed/1.0", **(headers or {})})
-    with urllib.request.urlopen(req, timeout=90) as res:
-        return res.read()
+    for n in range(1, tries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=90) as res:
+                return res.read()
+        except Exception as e:
+            code = getattr(e, "code", 0)
+            if n == tries or 400 <= code < 500:  # 4xx: percuma diulang
+                raise
+            time.sleep(20 * n)
 
 
 def host_of(url):
@@ -49,14 +56,14 @@ def parse_urlhaus(raw):
     if raw[:2] == b"PK":
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             raw = z.read(z.namelist()[0])
-    lines = [l for l in raw.decode("utf-8", "replace").splitlines() if l and not l.startswith("#")]
-    # kolom: id, dateadded, url, url_status, ...
-    hosts = (host_of(r[2]) for r in csv.reader(lines) if len(r) > 3 and r[3] == "online")
+    # baris hostfile: "127.0.0.1<tab>domain"
+    lines = (l.split() for l in raw.decode("utf-8", "replace").splitlines() if not l.startswith("#"))
+    hosts = (host_of("http://" + p[-1]) for p in lines if p)
     return list(dict.fromkeys(h for h in hosts if h))
 
 
 def urlhaus():
-    return parse_urlhaus(fetch(f"https://urlhaus-api.abuse.ch/v2/files/exports/{KEY}/recent.csv"))
+    return parse_urlhaus(fetch(f"https://urlhaus-api.abuse.ch/v2/files/exports/{KEY}/hostfile.txt"))
 
 
 def openphish():

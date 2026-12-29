@@ -44,7 +44,7 @@ def host_of(url):
 
 
 def malwarebazaar():
-    body = urllib.parse.urlencode({"query": "get_taginfo", "tag": "android", "limit": 1000}).encode()
+    body = urllib.parse.urlencode({"query": "get_taginfo", "tag": "android", "limit": 100}).encode()
     res = json.loads(fetch("https://mb-api.abuse.ch/api/v1/", body, {"Auth-Key": KEY}))
     if res.get("query_status") != "ok":
         raise RuntimeError(res.get("query_status"))
